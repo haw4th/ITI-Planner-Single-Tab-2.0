@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>ITI 1000 Race Tracker</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,sans-serif;background:#1a1a1a;padding:10px;min-height:100vh;overflow-x:hidden;touch-action:manipulation}
+.container{max-width:1200px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden;width:100%}
+.header{background:#1a1a1a;color:#FFD700;padding:20px;text-align:center}
+.header h1{font-size:24px;margin-bottom:5px}
+.header p{font-size:13px;opacity:0.9}
+.controls{background:#f5f5f5;padding:15px;border-bottom:2px solid #ddd;display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.controls label{font-size:13px;font-weight:600;white-space:nowrap}
+.controls input{padding:8px;border:2px solid #ddd;border-radius:6px;font-size:16px;width:140px;max-width:100%;touch-action:manipulation}
+.controls button{background:#1a1a1a;color:#FFD700;padding:8px 16px;border:none;border-radius:6px;cursor:pointer;font-size:14px;touch-action:manipulation}
+.content{padding:20px;max-height:75vh;overflow-y:auto;overflow-x:hidden}
+.cp{background:#f8f9fa;padding:15px;margin-bottom:12px;border-radius:8px;border-left:4px solid #FFD700;overflow:hidden}
+.cp.cabin{border-left-color:#28a745;background:#f0f8f4}
+.cp h3{font-size:16px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+.time-display{font-size:12px;color:#666;background:#fff;padding:6px 10px;border-radius:4px;white-space:nowrap}
+.time-display.actual{color:#28a745;font-weight:600}
+.notes{font-size:12px;color:#444;margin:10px 0;padding:10px;background:#fff;border-radius:4px;white-space:pre-wrap}
+.inputs{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid #ddd}
+.input-group{display:flex;flex-direction:column;min-width:0}
+.input-group label{font-size:10px;margin-bottom:3px;color:#666;font-weight:600}
+.input-group input{padding:6px;border:2px solid #e0e0e0;border-radius:4px;font-size:16px;width:100%;min-width:0;touch-action:manipulation}
+.input-group input:focus{outline:none;border-color:#FFD700}
+.summary{background:#fffef0;padding:15px;border-radius:8px;margin-bottom:15px;border-left:4px solid #FFD700}
+.summary h3{margin-bottom:10px;color:#1a1a1a}
+.summary-row{display:flex;justify-content:space-between;margin:5px 0;font-size:14px}
+.summary-label{font-weight:600}
+@media(max-width:768px){
+.inputs{grid-template-columns:repeat(2,1fr)}
+}
+</style>
+</head>
+<body>
+<div class="container">
+<div class="header">
+<h1>ITI 1000 Race Tracker</h1>
+<p>Iditarod Trail Invitational • Knik to Nome • 989 miles</p>
+</div>
+
+<div class="controls">
+<label>Race Start:</label>
+<input type="datetime-local" id="startTime" value="2026-02-22T14:00" onchange="calculate()">
+<label>Default Pace (mph):</label>
+<input type="number" id="defaultPace" value="3" step="0.1" onchange="calculate()" style="width:80px">
+<label>Default Cal/hr:</label>
+<input type="number" id="defaultCal" value="400" step="10" onchange="calculate()" style="width:80px">
+<label>Default Sleep (hrs/day):</label>
+<input type="number" id="defaultSleep" value="8" step="0.5" onchange="calculate()" style="width:80px">
+<button onclick="exportData()">Export</button>
+<button onclick="importData()">Import</button>
+<input type="file" id="importFile" accept=".json" style="display:none" onchange="handleImport(event)">
+</div>
+
+<div class="content">
+<div id="summary"></div>
+<div id="checkpoints"></div>
+</div>
+</div>
+
+<script>
+let startTime = new Date('2026-02-22T14:00');
+let checkpoints = [
+{n:"Knik Lake (Start)",d:0,c:0,t:"cp",note:"1L w mix, 0.7L\nDrop bag - 2/3 Skratch, 2 days"},
+{n:"Butterfly Lake",d:25,c:25,t:"cp",note:"Eat food\n1L w mix, 0.7L, small hot\n\nBivvy on river",ep:4,ec:400},
+{n:"Yentna Station",d:32,c:57,t:"cp",note:"Eat food, take coffee\n1L w mix, 0.7L",ep:4,ec:400},
+{n:"Hooligan's Retreat",d:13,c:70,t:"cp",note:"Eat food\n1L w mix, 0.7L, big hot, small hot\n\nSleep @ safety hut",ep:4,ec:400},
+{n:"Finger Lake",d:55,c:125,t:"cp",note:"Eat food\nDrop bag - 2/3 Skratch, 1 day, aft\n1L w mix, 0.7L, small hot\n\nThis part might feel difficult",ep:3.5,ec:400},
+{n:"Puntilla Lake",d:35,c:160,t:"cp",note:"Sleep\nEat food, take coffee (?)\n1L w mix, 0.7L, big hot, small hot\n\nThis part might feel exciting",ep:2.5,ec:400},
+{n:"Rohn",d:40,c:200,t:"cp",note:"One brat and fireball w/ cocoa\nSleep\nSecond brat, take coffee\nDrop bag - 2/3 Skratch, 1 day, morn, freeze dry (+aft)\n1L w mix, 0.7L, big hot, small hot\n\nTry to make it to Nikolai (big win), but don't over exert physically (naps?)",ep:3.5,ec:400},
+{n:"Nikolai",d:75,c:275,t:"cp",note:"Sleep\nEat food, take coffee\n1L w mix, 0.7L, big hot, small hot",ep:3.5,ec:400},
+{n:"McGrath (ITI 350)",d:50,c:325,t:"cp",note:"Eat food, drink beer\nShower, hand wash underwear/socks\nSleep\nDrop bag, gas (?)\n  - Skratch, 3 days, 3 freeze dry\nEat food, take coffee\n1L w mix, 0.7L, big hot, small hot\n\nAin't no secret",ep:3,ec:400},
+{n:"Takotna",d:18,c:343,t:"cp",note:"Email info@itialaska.com",ep:3.5,ec:400},
+{n:"Ophir",d:23,c:366,t:"cp",note:"Email info@itialaska.com\nSleep\nEat food, take coffee\n1L w mix, 0.7L, big hot, small hot\n\nBivvy",ep:3.25,ec:400},
+{n:"Collin's Crossing",d:24,c:390,t:"cabin",note:"",ep:3,ec:400},
+{n:"N. Fork Innoko",d:47,c:437,t:"cabin",note:"",ep:3,ec:400},
+{n:"Cripple",d:2,c:439,t:"cp",note:"Email info@itialaska.com\nText Rachel and Ryan in Ruby w ETA\nEat food, take coffee\nDrop bag - 2/3 Skratch, 2 days, 2 freeze dry\nFuel available\n1L w mix, 0.7L, big hot, small hot\n\nBivvy\nBe consistent in routine, miles, work hard here with big sleep in Ruby",ep:2.75,ec:400},
+{n:"Ruby",d:70,c:509,t:"cp",note:"Email info@itialaska.com\nPOC - Rachel - (907) 468-1001 or Ryan - (907) 328-8930 for ***BnB @ $200\nEat food, drink a booze drink\nDry out kit, shower, do laundry\nSleep\nEat food, take coffee\nDrop bag - 2/3 Skratch, 2 days, 2 freeze dry\nCall or text Larry in Galena\n1L w mix, 0.7L, big hot, small hot\n\nJog the Yukon, be a hero",ep:3.25,ec:400},
+{n:"Galena",d:50,c:559,t:"cp",note:"Email info@itialaska.com\nPOC - Larry - (907) 656-7095\nEat food, take coffee\n1L w mix, 0.7L, big hot, small hot\n\nBivvy\nThis is it",ep:3.25,ec:400},
+{n:"Nulato",d:37,c:596,t:"cp",note:"Email info@itialaska.com\nPOC - James - jortiz@yksd.com\nEat food, take coffee\nDrop bag - 2/3 Skratch, 2 days, 2 freeze dry\n1L w mix, 0.7L, big hot, small hot\n\nFinish him",ep:3.25,ec:400},
+{n:"Kaltag",d:47,c:643,t:"cp",note:"Email info@itialaska.com\nPOC - Joshua - jhatfield@yksd.com\nEat food, drink a booze drink\nDry out kit\nSleep\nEat food, take coffee\nEmergency drop - day, freeze dry\n1L w mix, 0.7L, big hot, small hot\n\nBivvy @ Tripod (~668), Woman (~693)\nCruise section",ep:2.75,ec:400},
+{n:"Tripod Flats",d:28,c:671,t:"cabin",note:"",ep:2.75,ec:400},
+{n:"Old Woman",d:23,c:694,t:"cabin",note:"",ep:2.75,ec:400},
+{n:"Unalakleet",d:34,c:728,t:"cp",note:"Email info@itialaska.com\nPOC - Bret - (907) 625-1125\nEat food, drink beer\nDrop bag - Skratch, 3 days, 3 freeze\n1L w mix, 0.7L, big hot, small hot\n\nBivvy @ Foothills Cabin (~750mi)",ep:2.75,ec:400},
+{n:"Foothills",d:24,c:752,t:"cabin",note:"",ep:3,ec:400},
+{n:"Shaktoolik",d:16,c:768,t:"cp",note:"Email info@itialaska.com\nPOC - Steve - (907) 955-3021\nEat food\nDry out kit\nSleep\n1L w mix, 0.7L, big hot, small hot\n\nBivvy @ Little Mountain Cabin (~780mi)\nEmbrace the mystery",ep:3.25,ec:400},
+{n:"Little Mountain",d:17,c:785,t:"cabin",note:"",ep:3.25,ec:400},
+{n:"Koyuk",d:33,c:818,t:"cp",note:"Email info@itialaska.com\nPOC - Sherry - (907) 944-1515\nEat food\nEmergency drop - day, freeze dry\n1L w mix, 0.7L, big hot, small hot\n\nBivvy @ Kwik River Cabin (~840mi)\nPerseverance furthers",ep:3.25,ec:400},
+{n:"Kwik",d:19,c:837,t:"cabin",note:"",ep:3.25,ec:400},
+{n:"Moses Point",d:19,c:856,t:"cabin",note:"",ep:3,ec:400},
+{n:"Elim",d:10,c:866,t:"cp",note:"Email info@itialaska.com\nPOC - Audra - (907) 890-3041\nEat food\nDrop bag - 2/3 Skratch, 2 days, 2 freeze dry\n1L w mix, 0.7L, big hot, small hot\n\nBivvy @ Walla (~876), McKinley (~890)",ep:3,ec:400},
+{n:"Walla Walla",d:6,c:872,t:"cabin",note:"",ep:3.25,ec:400},
+{n:"McKinley",d:17,c:889,t:"cabin",note:"",ep:3.25,ec:400},
+{n:"Golovin",d:5,c:894,t:"cp",note:"Email info@itialaska.com\nPOC - Agnes - (907) 739-1011\nEat food\n1L w mix, 0.7L, big hot, small hot",ep:3.25,ec:400},
+{n:"White Mountain",d:18,c:912,t:"cp",note:"Email info@itialaska.com\nPOC - Joanna - (907) 638-3771\nEat food\nEmergency drop - day, freeze dry\n1L w mix, 0.7L, big hot, small hot\n\nBivvy @ Topcock (~935mi)",ep:3.25,ec:400},
+{n:"Topcock",d:28,c:940,t:"cabin",note:"",ep:3.25,ec:400},
+{n:"Safety",d:27,c:967,t:"cp",note:"Email info@itialaska.com\n1L w mix, 0.7L",ep:3.25,ec:400},
+{n:"Nome (FINISH)",d:22,c:989,t:"cp",note:"Email info@itialaska.com",ep:3.25,ec:400}
+];
+
+window.onload = () => {
+  loadData();
+  calculate();
+};
+
+function calculate() {
+  startTime = new Date(document.getElementById('startTime').value);
+  const fallbackPace = parseFloat(document.getElementById('defaultPace').value) || 3;
+  const fallbackCal = parseFloat(document.getElementById('defaultCal').value) || 400;
+  const defaultSleepPerDay = parseFloat(document.getElementById('defaultSleep').value) || 8;
+  
+  // Calculate anticipated times
+  let antTime = new Date(startTime);
+  let antMoving = 0;
+  let antSleep = 0;
+  let antCals = 0;
+  let antLastSleepDate = null;
+  
+  // Calculate actual times
+  let actTime = new Date(startTime);
+  let actMoving = 0;
+  let actSleep = 0;
+  let actCals = 0;
+  let actLastSleepDate = null;
+  let hasAnyActualSleep = false; // Track if user has entered ANY actual sleep
+  
+  // Check if user has entered any actual sleep values
+  checkpoints.forEach(cp => {
+    if (cp.as) hasAnyActualSleep = true;
+  });
+  
+  let html = '';
+  
+  checkpoints.forEach((cp, i) => {
+    if (i === 0) {
+      cp.antArrival = antTime;
+      cp.antElapsed = 0;
+      cp.antCals = 0;
+      cp.actArrival = actTime;
+      cp.actElapsed = 0;
+      cp.actCals = 0;
+      return;
+    }
+    
+    // ANTICIPATED calculation (adds 8hrs when passing 6am each day)
+    const antPace = cp.ep || fallbackPace;
+    const antCalRate = cp.ec || fallbackCal;
+    const segTimeAnt = cp.d / antPace;
+    const segCalAnt = segTimeAnt * antCalRate;
+    
+    const prevAntTime = new Date(antTime);
+    antMoving += segTimeAnt;
+    antCals += segCalAnt;
+    antTime = new Date(antTime.getTime() + segTimeAnt * 3600000);
+    
+    // Check if we crossed 6am (anticipated)
+    const antDateKey = antTime.toDateString();
+    const antHour = antTime.getHours();
+    
+    if (antHour >= 6 && antLastSleepDate !== antDateKey) {
+      const prevAntHour = prevAntTime.getHours();
+      const prevAntDate = prevAntTime.toDateString();
+      
+      if (prevAntDate !== antDateKey || prevAntHour < 6) {
+        antSleep += defaultSleepPerDay;
+        antTime = new Date(antTime.getTime() + defaultSleepPerDay * 3600000);
+        antLastSleepDate = antDateKey;
+      }
+    }
+    
+    cp.antArrival = new Date(antTime);
+    cp.antElapsed = antMoving + antSleep;
+    cp.antCals = antCals;
+    
+    // ACTUAL calculation
+    const actPace = cp.ap || cp.ep || fallbackPace;
+    const actCalRate = cp.ac || cp.ec || fallbackCal;
+    const segTimeAct = cp.d / actPace;
+    const segCalAct = segTimeAct * actCalRate;
+    
+    const prevActTime = new Date(actTime);
+    actMoving += segTimeAct;
+    actCals += segCalAct;
+    actTime = new Date(actTime.getTime() + segTimeAct * 3600000);
+    
+    // If user has entered actual sleep values, use only those
+    // Otherwise, use default 8hr sleep at 6am pattern
+    if (hasAnyActualSleep) {
+      // Use manual sleep only
+      if (cp.as) {
+        actSleep += cp.as;
+        actTime = new Date(actTime.getTime() + cp.as * 3600000);
+      }
+    } else {
+      // Use default 8hr at 6am pattern
+      const actDateKey = actTime.toDateString();
+      const actHour = actTime.getHours();
+      
+      if (actHour >= 6 && actLastSleepDate !== actDateKey) {
+        const prevActHour = prevActTime.getHours();
+        const prevActDate = prevActTime.toDateString();
+        
+        if (prevActDate !== actDateKey || prevActHour < 6) {
+          actSleep += defaultSleepPerDay;
+          actTime = new Date(actTime.getTime() + defaultSleepPerDay * 3600000);
+          actLastSleepDate = actDateKey;
+        }
+      }
+    }
+    
+    cp.actArrival = new Date(actTime);
+    cp.actElapsed = actMoving + actSleep;
+    cp.actCals = actCals;
+  });
+  
+  // Display summary
+  const lastCP = checkpoints[checkpoints.length - 1];
+  const antD = Math.floor(lastCP.antElapsed / 24);
+  const antH = Math.floor(lastCP.antElapsed % 24);
+  const actD = Math.floor(lastCP.actElapsed / 24);
+  const actH = Math.floor(lastCP.actElapsed % 24);
+  
+  document.getElementById('summary').innerHTML = `
+    <div class="summary">
+      <h3>Race Summary</h3>
+      <div class="summary-row">
+        <span class="summary-label">Total Distance:</span>
+        <span>989 miles</span>
+      </div>
+      <div class="summary-row">
+        <span class="summary-label">Anticipated Finish:</span>
+        <span>${lastCP.antArrival.toLocaleString()} (${antD}d ${antH}h)</span>
+      </div>
+      <div class="summary-row">
+        <span class="summary-label">Anticipated:</span>
+        <span>Moving: ${antMoving.toFixed(1)}h | Sleep: ${antSleep.toFixed(1)}h | Cal: ${antCals.toFixed(0)}</span>
+      </div>
+      <div class="summary-row">
+        <span class="summary-label">Actual Finish:</span>
+        <span>${lastCP.actArrival.toLocaleString()} (${actD}d ${actH}h)</span>
+      </div>
+      <div class="summary-row">
+        <span class="summary-label">Actual:</span>
+        <span>Moving: ${actMoving.toFixed(1)}h | Sleep: ${actSleep.toFixed(1)}h | Cal: ${actCals.toFixed(0)}</span>
+      </div>
+    </div>
+  `;
+  
+  // Display checkpoints
+  html = checkpoints.map((cp, i) => {
+    const icon = cp.t === 'cabin' ? '🏠' : '📍';
+    const cssClass = cp.t === 'cabin' ? 'cabin' : '';
+    
+    return `
+      <div class="cp ${cssClass}">
+        <h3>
+          <span>${icon} ${cp.n}</span>
+          <span>
+            <span class="time-display">Ant: ${cp.antArrival.toLocaleTimeString('en-US', {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}</span>
+            ${cp.ap || cp.ac || cp.as ? `<span class="time-display actual">Act: ${cp.actArrival.toLocaleTimeString('en-US', {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}</span>` : ''}
+          </span>
+        </h3>
+        <div style="font-size:12px;color:#666;margin-bottom:8px">
+          Segment: ${cp.d} mi | Cumulative: ${cp.c} mi<br>
+          Anticipated: ${cp.antElapsed.toFixed(1)}h elapsed | ${cp.antCals.toFixed(0)} cal consumed${cp.ap || cp.ac || cp.as ? `<br>Actual: ${cp.actElapsed.toFixed(1)}h elapsed | ${cp.actCals.toFixed(0)} cal consumed` : ''}
+        </div>
+        ${cp.note ? `<div class="notes">${cp.note}</div>` : ''}
+        ${i > 0 ? `
+        <div class="inputs">
+          <div class="input-group">
+            <label>Expected Pace</label>
+            <input type="number" step="0.1" value="${cp.ep || ''}" placeholder="mph" onchange="update(${i},'ep',this.value)">
+          </div>
+          <div class="input-group">
+            <label>Expected Cal/hr</label>
+            <input type="number" step="10" value="${cp.ec || ''}" placeholder="cal/hr" onchange="update(${i},'ec',this.value)">
+          </div>
+          <div class="input-group">
+            <label>Actual Pace</label>
+            <input type="number" step="0.1" value="${cp.ap || ''}" placeholder="mph" onchange="update(${i},'ap',this.value)">
+          </div>
+          <div class="input-group">
+            <label>Actual Cal/hr</label>
+            <input type="number" step="10" value="${cp.ac || ''}" placeholder="cal/hr" onchange="update(${i},'ac',this.value)">
+          </div>
+          <div class="input-group">
+            <label>Actual Sleep</label>
+            <input type="number" step="0.5" value="${cp.as || ''}" placeholder="hrs" onchange="update(${i},'as',this.value)">
+          </div>
+        </div>
+        ` : ''}
+      </div>
+    `;
+  }).join('');
+  
+  document.getElementById('checkpoints').innerHTML = html;
+}
+
+function update(i, field, val) {
+  const num = parseFloat(val);
+  checkpoints[i][field] = isNaN(num) || val === '' ? null : num;
+  saveData();
+  calculate();
+}
+
+function saveData() {
+  localStorage.setItem('iti_checkpoints', JSON.stringify(checkpoints));
+  localStorage.setItem('iti_settings', JSON.stringify({
+    startTime: document.getElementById('startTime').value,
+    defaultPace: document.getElementById('defaultPace').value,
+    defaultCal: document.getElementById('defaultCal').value,
+    defaultSleep: document.getElementById('defaultSleep').value
+  }));
+}
+
+function loadData() {
+  const saved = localStorage.getItem('iti_checkpoints');
+  if (saved) {
+    const savedCPs = JSON.parse(saved);
+    checkpoints.forEach((cp, i) => {
+      if (savedCPs[i]) {
+        cp.ep = savedCPs[i].ep;
+        cp.ec = savedCPs[i].ec;
+        cp.ap = savedCPs[i].ap;
+        cp.ac = savedCPs[i].ac;
+        cp.as = savedCPs[i].as;
+      }
+    });
+  }
+  
+  const settings = localStorage.getItem('iti_settings');
+  if (settings) {
+    const s = JSON.parse(settings);
+    if (s.startTime) document.getElementById('startTime').value = s.startTime;
+    if (s.defaultPace) document.getElementById('defaultPace').value = s.defaultPace;
+    if (s.defaultCal) document.getElementById('defaultCal').value = s.defaultCal;
+    if (s.defaultSleep) document.getElementById('defaultSleep').value = s.defaultSleep;
+  }
+}
+
+function exportData() {
+  const data = {
+    checkpoints: checkpoints,
+    settings: {
+      startTime: document.getElementById('startTime').value,
+      defaultPace: document.getElementById('defaultPace').value,
+      defaultCal: document.getElementById('defaultCal').value,
+      defaultSleep: document.getElementById('defaultSleep').value
+    },
+    exportDate: new Date().toISOString()
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'iti_2026_tracker.json';
+  a.click();
+}
+
+function importData() {
+  document.getElementById('importFile').click();
+}
+
+function handleImport(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    try {
+      const data = JSON.parse(ev.target.result);
+      if (data.checkpoints) {
+        checkpoints.forEach((cp, i) => {
+          if (data.checkpoints[i]) {
+            cp.ep = data.checkpoints[i].ep;
+            cp.ec = data.checkpoints[i].ec;
+            cp.ap = data.checkpoints[i].ap;
+            cp.ac = data.checkpoints[i].ac;
+            cp.as = data.checkpoints[i].as;
+          }
+        });
+      }
+      if (data.settings) {
+        if (data.settings.startTime) document.getElementById('startTime').value = data.settings.startTime;
+        if (data.settings.defaultPace) document.getElementById('defaultPace').value = data.settings.defaultPace;
+        if (data.settings.defaultCal) document.getElementById('defaultCal').value = data.settings.defaultCal;
+        if (data.settings.defaultSleep) document.getElementById('defaultSleep').value = data.settings.defaultSleep;
+      }
+      saveData();
+      calculate();
+      alert('Data imported!');
+    } catch (err) {
+      alert('Error importing: ' + err.message);
+    }
+  };
+  reader.readAsText(file);
+}
+</script>
+</body>
+</html>
